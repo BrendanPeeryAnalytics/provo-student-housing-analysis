@@ -1,0 +1,29 @@
+---
+title: "Student housing satisfaction in Provo"
+subtitle: "STAT 234 • Brendan Peery, Whitney Tippets and Taran Stout"
+format: html
+execute:
+  echo: false
+---
+
+```{r}
+#| output: false
+source("analysis.R")
+```
+
+Of 144 respondents, 136 were current students. Among the `r overall$valid` who rated their housing overall, **`r overall$positive` (`r sprintf("%.1f",overall$pct)`%)** were satisfied or very satisfied.
+
+![Positive ratings among students answering each item](housing.png)
+
+## Reading the results
+
+Location received the highest share of positive ratings. Maintenance response received the lowest. Sixteen students gave no maintenance rating, so only 120 contributed to that percentage.
+
+```{r}
+knitr::kable(ratings[c("item","positive","valid","unrated","pct")],
+             digits=1,col.names=c("Item","Positive","Rated","Unrated","Positive (%)"))
+```
+
+## Scope
+
+The team randomly sampled 20 complexes and up to two buildings per complex. Door coverage was incomplete and participation depended on availability. These unweighted results describe participating students. The accompanying sampling example uses synthetic buildings.
