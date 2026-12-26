@@ -20,6 +20,6 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y sqlite3 libcurl4-openssl-dev libssl-dev libxml2-dev libicu-dev libfontconfig1-dev libfreetype6-dev libfribidi-dev libharfbuzz-dev libpng-dev libtiff-dev libjpeg-dev libwebp-dev libgit2-dev
+          sudo apt-get install -y libuv1-dev sqlite3 libcurl4-openssl-dev libssl-dev libxml2-dev libicu-dev libfontconfig1-dev libfreetype6-dev libfribidi-dev libharfbuzz-dev libpng-dev libtiff-dev libjpeg-dev libwebp-dev libgit2-dev
       - name: Restore packages and check published results
         run: Rscript --vanilla run_all.R
