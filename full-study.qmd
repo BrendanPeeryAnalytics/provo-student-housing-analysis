@@ -1,0 +1,1863 @@
+---
+title: "Student Housing Satisfaction in Provo"
+author: "Brendan Peery, Whitney Tippets, Taran Stout"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    toc-location: left
+    code-fold: true
+    code-tools: true
+    embed-resources: true
+  typst:
+    toc: true
+    toc-depth: 2
+editor: source
+execute:
+  echo: true
+  message: false
+  warning: true
+knitr:
+  opts_chunk:
+    dev: ragg_png
+    dpi: 160
+    fig.width: 10
+    fig.height: 7
+params:
+  project_dir: "demo"
+---
+
+**Public teaching edition.** The default run uses synthetic records generated from published counts. The rating distributions and affordability table match the original. Properties, buildings, row combinations and sampling frame are invented. Do not interpret property results as observations. The fieldwork narrative refers to the original study.
+
+Use the HTML contents to navigate all 42 steps. For authorized private replication, see the README. Never publish a render made with real inputs.
+
+# Research question and study design
+
+## 1. Purpose and scope
+
+This study asks: **How satisfied are students living in Provo with their current housing conditions?** The aim was to use a sample of student-housing residents to inform understanding of housing satisfaction in Provo. Overall satisfaction is the primary outcome. Secondary descriptive comparisons examine housing dimensions, complexes, and perceived affordability. No formal hypothesis test or confidence interval is reported.
+
+## 2. Sampling and recruitment methods
+
+The team randomly selected 20 complexes from its housing list and selected up to two buildings per complex. When a complex had only one or two buildings, all its buildings were included. The code below reconstructs these selections using the saved workbook and fixed seeds. Reproduction depends on retaining the original row order and building-label mapping; a numbered building index must be matched to the actual building in the field.
+
+The target population was students living in Provo, while the sampling frame covered listed student-oriented properties rather than every student residence. The team visited selected buildings, knocked on doors, and invited available eligible residents, including additional residents when available. Some doors were skipped. Individuals within apartments were not randomly selected, and participation depended on availability and willingness to respond. The link was presented during recruitment rather than distributed publicly. Unanswered doors and refusals were not recorded, so a response rate cannot be calculated.
+
+The design used random selection at the complex and building stages, followed by recruitment affected by incomplete door coverage and nonresponse. Results are unweighted descriptions of respondents. They provide evidence about housing experiences, but coverage and recruitment limitations restrict generalization to all Provo students.
+
+### References
+
+Sources of data collection:
+
+Brigham Young University. (n.d.). Residence life. Retrieved December 7, 2026, from https://housing.byu.edu/
+
+Find My Place. (n.d.). \*Student housing in Provo, UT. Retrieved December 7, 2026, from https://findmyplace.co/student-housing/provo-ut/
+
+Provo.com. (n.d.). Provo.com apartment directory. Retrieved December 7, 2026, from https://provo.com/living/apartments/
+
+Redstone Residential. (n.d.). Our portfolio. Retrieved December 7, 2026, from https://redstoneresidential.com/portfolio/
+
+Utah Valley University. (2026). Student housing guide 2026. https://www.uvu.edu/housing/docs/housingbooklet2026compressed.pdf
+
+# Sampling code and source data
+
+## 3. Load packages and locate the input files
+
+```{r}
+#| label: step-03-load-packages-and-locate-the-input-files
+# ------------------------------------------------------------
+# Step 3: Load packages and locate the input files.
+# ------------------------------------------------------------
+# Change project_dir in the document parameters when moving this project.
+library(readxl)
+library(knitr)
+library(ggplot2)
+library(dplyr)
+library(readr)
+
+project_dir <- Sys.getenv("HOUSING_PRIVATE_DIR", unset = "demo")
+if (project_dir == "demo") {
+  source("example_inputs.R")
+  workbook_path <- "demo/frame.xlsx"
+  response_path <- "demo/responses.csv"
+  output_dir <- "demo/results"
+} else {
+  workbook_path <- file.path(project_dir,"outputs/housing_google_2026_11_10/provo_housing_working_research.xlsx")
+  response_path <- file.path(project_dir,"outputs/survey_export_2026_12_04/all_responses.csv")
+  output_dir <- file.path(project_dir,"private-reproduction")
+}
+
+
+
+
+
+
+
+
+stopifnot(file.exists(workbook_path), file.exists(response_path))
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+housing <- readxl::read_excel(workbook_path, sheet = "provo_student_housing")
+```
+
+## 4. Validate the sampling frame
+
+```{r}
+#| label: step-04-validate-the-sampling-frame
+# ------------------------------------------------------------
+# Step 4: Validate the sampling frame.
+# ------------------------------------------------------------
+# ----------------------------------------------------------
+# Check that the required columns and property IDs exist.
+#    Each row should represent one distinct eligible property.
+# ----------------------------------------------------------
+required_columns <- c(
+  "directory_number",
+  "property_name",
+  "building_count"
+)
+
+missing_columns <- setdiff(required_columns, names(housing))
+
+if (length(missing_columns) > 0L) {
+  stop(
+    "The Excel sheet is missing these columns: ",
+    paste(missing_columns, collapse = ", ")
+  )
+}
+
+property_ids <- trimws(as.character(housing$directory_number))
+
+if (
+  anyNA(property_ids) ||
+  any(property_ids == "") ||
+  anyDuplicated(property_ids) > 0L
+) {
+  stop("Each property needs a unique, nonblank directory_number.")
+}
+
+if (nrow(housing) < 20L) {
+  stop("There must be at least 20 properties to select 20.")
+}
+```
+
+The saved workbook contains **`r nrow(housing)` properties**. Each property must have a unique identifier. This is the frame size in the supplied workbook; field records should confirm that this version and row order match the original sampling draw.
+
+## 5. Select 20 complexes without replacement
+
+```{r}
+#| label: step-05-select-20-complexes-without-replacement
+# ------------------------------------------------------------
+# Step 5: Select 20 complexes without replacement.
+# ------------------------------------------------------------
+# ----------------------------------------------------------
+# Randomly selecting 20 different properties.
+#    Without replacement means a row cannot be selected twice.
+#    Keep the same Excel file and row order to reproduce
+#    the original draw with this seed.
+# -----------------------------------------------------------
+
+set.seed(234)
+
+picked_rows <- sample.int(
+  n = nrow(housing),
+  size = 20,
+  replace = FALSE
+)
+
+selected_properties <- housing[picked_rows, ]
+```
+
+## 6. Validate the selected building counts
+
+```{r}
+#| label: step-06-validate-the-selected-building-counts
+# ------------------------------------------------------------
+# Step 6: Validate the selected building counts.
+# ------------------------------------------------------------
+# ----------------------------------------------------------
+# Read and validate building counts.
+#    Counts must be positive whole numbers.
+#    Stop for missing or invalid counts rather than guessing.
+# ----------------------------------------------------------
+building_counts <- suppressWarnings(
+  as.numeric(as.character(selected_properties$building_count))
+)
+
+invalid_counts <- (
+  is.na(building_counts) |
+  !is.finite(building_counts) |
+  building_counts < 1 |
+  building_counts != floor(building_counts)
+)
+
+if (any(invalid_counts)) {
+  stop(
+    "Check the building_count in Excel for: ",
+    paste(
+      selected_properties$property_name[invalid_counts],
+      collapse = ", "
+    ),
+    ". Enter a verified positive whole number, then rerun."
+  )
+}
+```
+
+## 7. Select up to two buildings per complex
+
+```{r}
+#| label: step-07-select-up-to-two-buildings-per-complex
+# ------------------------------------------------------------
+# Step 7: Select up to two buildings per complex.
+# ------------------------------------------------------------
+# ----------------------------------------------------------
+# Randomly select up to two buildings per complex.
+
+#    One building available: include it.
+
+#    Two buildings available: include both.
+
+#    More than two available: randomly select two.
+#
+#    Building numbers must match your saved map or list.
+# ----------------------------------------------------------
+
+set.seed(235)
+
+building_picks <- lapply(
+  building_counts,
+  function(total_buildings) {
+
+    if (total_buildings <= 2L) {
+      return(seq_len(total_buildings))
+    }
+
+    sort(
+      sample.int(
+        n = total_buildings,
+        size = 2,
+        replace = FALSE
+      )
+    )
+  }
+)
+
+# Keep one row for each of the 20 selected complexes.
+selected_buildings <- selected_properties
+
+# Combine building numbers into one cell.
+# Example: buildings 1 and 5 appear as "1, 5".
+selected_buildings$selected_buildings <- vapply(
+  building_picks,
+  function(numbers) paste(numbers, collapse = ", "),
+  FUN.VALUE = character(1),
+  USE.NAMES = FALSE
+)
+
+# Retain information needed for the sampling analysis.
+selected_buildings$buildings_selected <- lengths(building_picks)
+
+# This probability is conditional on selecting the complex.
+selected_buildings$building_selection_probability <- (
+  selected_buildings$buildings_selected / building_counts
+)
+```
+
+Building selection probabilities shown below are conditional on the complex being selected. They are not respondent weights: respondent selection and participation also depend on later recruitment steps.
+
+## 8. Display the selected complexes and buildings
+
+```{r}
+#| label: step-08-display-the-selected-complexes-and-buildings
+# ------------------------------------------------------------
+# Step 8: Display the selected complexes and buildings.
+# ------------------------------------------------------------
+# ----------------------------------------------------------
+# Display the 20 complexes and selected building numbers.
+#    Existing columns, including the address, are retained.
+#    The report table shows the four columns listed below.
+# ----------------------------------------------------------
+if (interactive()) {
+  View(selected_buildings)
+}
+
+knitr::kable(
+  selected_buildings[
+    , c(
+      "directory_number",
+      "property_name",
+      "building_count",
+      "selected_buildings"
+    )
+  ],
+  col.names = c(
+    "Property ID",
+    "Property",
+    "Total Buildings",
+    "Selected Building Numbers"
+  ),
+  caption = "Selected Buildings Across 20 Sampled Complexes",
+  row.names = FALSE
+)
+```
+
+# Response preparation
+
+## 9. Import all 144 survey responses
+
+```{r}
+#| label: step-09-import-all-144-survey-responses
+# ------------------------------------------------------------
+# Step 9: Import all 144 survey responses.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Import the survey responses.
+# ------------------------------------------------------------
+
+housing_raw <- readr::read_csv(
+  file = response_path,
+  col_types = readr::cols(.default = readr::col_character()),
+  show_col_types = FALSE
+)
+
+# Confirm the file contains 144 responses and 15 columns.
+dim(housing_raw)
+
+stopifnot(
+  nrow(housing_raw) == 144,
+  ncol(housing_raw) == 15
+)
+```
+
+The source contains **`r nrow(housing_raw)` response records** and `r ncol(housing_raw)` fields. All records remain in the master data. A record ID identifies an exported response, not a verified unique person.
+
+## 10. Create an analysis copy and rename columns
+
+```{r}
+#| label: step-10-create-an-analysis-copy-and-rename-columns
+# ------------------------------------------------------------
+# Step 10: Create an analysis copy and rename columns.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Keep the original data and create an analysis copy.
+#   
+# ------------------------------------------------------------
+
+stopifnot(
+  nrow(housing_raw) == 144,
+  ncol(housing_raw) == 15
+)
+
+housing_clean <- housing_raw
+
+names(housing_clean) <- c(
+  "timestamp",
+  "student_status",
+  "school",
+  "complex",
+  "building",
+  "overall_satisfaction",
+  "physical_condition",
+  "living_space",
+  "amenities",
+  "safety",
+  "maintenance",
+  "location",
+  "affordability",
+  "residence_duration",
+  "living_arrangement"
+)
+```
+
+## 11. Assign response IDs and preserve timestamps
+
+```{r}
+#| label: step-11-assign-response-ids-and-preserve-timestamps
+# ------------------------------------------------------------
+# Step 11: Assign response IDs and preserve timestamps.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Add response IDs numbered 1–144.
+# ------------------------------------------------------------
+
+housing_clean$response_id <- seq_len(nrow(housing_clean))
+
+response_lookup <- housing_clean[
+  , c("response_id", "timestamp")
+]
+
+# We put the  response_id first and left timestamp out of the
+# analysis table. The original data still contains it.
+housing_clean <- housing_clean[
+  , c(
+    "response_id",
+    setdiff(names(housing_clean), c("response_id", "timestamp"))
+  )
+]
+```
+
+## 12. Standardize blanks and surrounding spaces
+
+```{r}
+#| label: step-12-standardize-blanks-and-surrounding-spaces
+# ------------------------------------------------------------
+# Step 12: Standardize blanks and surrounding spaces.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Remove surrounding spaces and mark blank answers as NA.
+# ------------------------------------------------------------
+
+housing_clean[] <- lapply(housing_clean, function(x) {
+  if (is.character(x)) {
+    x <- trimws(x)
+    x[x == ""] <- NA_character_
+  }
+  x
+})
+
+# Confirm all responses remain and open the working table.
+stopifnot(nrow(housing_clean) == 144)
+```
+
+## 13. Inspect the original rating labels
+
+```{r}
+#| label: step-13-inspect-the-original-rating-labels
+# ------------------------------------------------------------
+# Step 13: Inspect the original rating labels.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Display the answers recorded for each rating question.
+#    This helps us convert them without losing information.
+# ------------------------------------------------------------
+
+rating_columns <- c(
+  "overall_satisfaction",
+  "physical_condition",
+  "living_space",
+  "amenities",
+  "safety",
+  "maintenance",
+  "location",
+  "affordability"
+)
+
+rating_values <- lapply(
+  housing_clean[rating_columns],
+  function(x) sort(unique(x), na.last = TRUE)
+)
+
+print(rating_values)
+```
+
+## 14. Define the ordered rating scales
+
+```{r}
+#| label: step-14-define-the-ordered-rating-scales
+# ------------------------------------------------------------
+# Step 14: Define the ordered rating scales.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Defining the ratings from lowest (1) to highest (5).
+# ------------------------------------------------------------
+
+satisfaction_levels <- c(
+  "Very dissatisfied",
+  "Dissatisfied",
+  "Neither satisfied nor dissatisfied",
+  "Satisfied",
+  "Very satisfied"
+)
+
+condition_levels <- c(
+  "Very poor",
+  "Poor",
+  "Fair",
+  "Good",
+  "Very good"
+)
+
+location_levels <- c(
+  "Very inconvenient",
+  "Inconvenient",
+  "Neither convenient nor inconvenient",
+  "Convenient",
+  "Very convenient"
+)
+
+affordability_levels <- c(
+  "Very unaffordable",
+  "Unaffordable",
+  "Neither affordable nor unaffordable",
+  "Affordable",
+  "Very affordable"
+)
+```
+
+## 15. Create a checked scoring function
+
+```{r}
+#| label: step-15-create-a-checked-scoring-function
+# ------------------------------------------------------------
+# Step 15: Create a checked scoring function.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Create a function that converts known answers to 1–5.
+#    Missing answers and specified nonrating answers become NA.
+#    Unexpected labels stop the conversion for review.
+# ------------------------------------------------------------
+
+make_score <- function(x, levels, nonrating = character(0)) {
+
+  unexpected <- setdiff(
+    unique(x[!is.na(x)]),
+    c(levels, nonrating)
+  )
+
+  if (length(unexpected) > 0) {
+    stop(
+      "Unexpected answer(s): ",
+      paste(unexpected, collapse = "; ")
+    )
+  }
+
+  # match() returns the position in the ordered list: 1–5.
+  # Answers outside that list receive NA.
+  match(x, levels)
+}
+```
+
+## 16. Add numeric scores while preserving text
+
+```{r}
+#| label: step-16-add-numeric-scores-while-preserving-text
+# ------------------------------------------------------------
+# Step 16: Add numeric scores while preserving text.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Defining numeric scores without replacing the original answers.
+# ------------------------------------------------------------
+
+# These questions share the same satisfaction scale.
+satisfaction_questions <- c(
+  "overall_satisfaction",
+  "living_space",
+  "safety"
+)
+
+for (question in satisfaction_questions) {
+  housing_clean[[paste0(question, "_score")]] <- make_score(
+    housing_clean[[question]],
+    satisfaction_levels
+  )
+}
+
+# Physical condition uses a different set of labels.
+housing_clean$physical_condition_score <- make_score(
+  housing_clean$physical_condition,
+  condition_levels
+)
+
+# Amenities includes two answers that are not ratings.
+housing_clean$amenities_score <- make_score(
+  housing_clean$amenities,
+  satisfaction_levels,
+  nonrating = c(
+    "Have not used the amenities",
+    "No amenities provided"
+  )
+)
+
+# Maintenance includes people who have not made a request.
+housing_clean$maintenance_score <- make_score(
+  housing_clean$maintenance,
+  satisfaction_levels,
+  nonrating = "Have not submitted a maintenance request"
+)
+
+housing_clean$location_score <- make_score(
+  housing_clean$location,
+  location_levels
+)
+
+housing_clean$affordability_score <- make_score(
+  housing_clean$affordability,
+  affordability_levels
+)
+```
+
+Scores 1–5 preserve the ordering of each scale, but do not establish equal distances between response categories. Original answer text is retained. Unused amenities, no amenities provided, and no maintenance request are nonrating responses, not zero scores or neutral ratings. Missing answers are not imputed.
+
+## 17. Verify scores and missing answers
+
+```{r}
+#| label: step-17-verify-scores-and-missing-answers
+# ------------------------------------------------------------
+# Step 17: Verify scores and missing answers.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Verifying that all responses remain and scores are valid.
+# ------------------------------------------------------------
+
+score_columns <- paste0(rating_columns, "_score")
+
+stopifnot(
+  nrow(housing_clean) == 144,
+  anyDuplicated(housing_clean$response_id) == 0,
+  all(vapply(
+    housing_clean[score_columns],
+    function(x) all(is.na(x) | x %in% 1:5),
+    logical(1)
+  ))
+)
+
+# Compare the original overall satisfaction answers
+# with their assigned numeric scores.
+table(
+  Answer = housing_clean$overall_satisfaction,
+  Score = housing_clean$overall_satisfaction_score,
+  useNA = "ifany"
+)
+
+# Show how many responses have a usable score per question.
+score_check <- data.frame(
+  question = rating_columns,
+  rated_responses = vapply(
+    housing_clean[score_columns],
+    function(x) sum(!is.na(x)),
+    integer(1)
+  ),
+  missing_or_nonrating = vapply(
+    housing_clean[score_columns],
+    function(x) sum(is.na(x)),
+    integer(1)
+  ),
+  row.names = NULL
+)
+
+print(score_check)
+
+if (interactive()) View(housing_clean)
+```
+
+## 18. Save the prepared data and timestamp lookup
+
+```{r}
+#| label: step-18-save-the-prepared-data-and-timestamp-lookup
+# ------------------------------------------------------------
+# Step 18: Save the prepared data and timestamp lookup.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Save the prepared data without overwriting the original.
+# ------------------------------------------------------------
+
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+# CSV is convenient for sharing and importing elsewhere.
+write.csv(
+  housing_clean,
+  file = file.path(output_dir, "housing_prepared_all_144.csv"),
+  row.names = FALSE,
+  na = "",
+  fileEncoding = "UTF-8"
+)
+
+# RDS preserves R's column types and missing values.
+saveRDS(
+  housing_clean,
+  file = file.path(output_dir, "housing_prepared_all_144.rds")
+)
+
+# Save the response ID and timestamp lookup separately.
+write.csv(
+  response_lookup,
+  file = file.path(output_dir, "response_timestamp_lookup.csv"),
+  row.names = FALSE,
+  na = "",
+  fileEncoding = "UTF-8"
+)
+```
+
+# Student eligibility and overall satisfaction
+
+## 19. Count student and nonstudent respondents
+
+```{r}
+#| label: step-19-count-student-and-nonstudent-respondents
+# ------------------------------------------------------------
+# Step 19: Count student and nonstudent respondents.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Count student and nonstudent respondents.
+# ------------------------------------------------------------
+
+table(
+  housing_clean$student_status,
+  useNA = "ifany"
+)
+```
+
+## 20. Define the student analysis group
+
+```{r}
+#| label: step-20-define-the-student-analysis-group
+# ------------------------------------------------------------
+# Step 20: Define the student analysis group.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Create a student-only analysis dataset.
+# ------------------------------------------------------------
+
+housing_students <- housing_clean[
+  which(housing_clean$student_status == "Yes"),
+]
+
+# Verify the sizes of both datasets.
+stopifnot(
+  nrow(housing_clean) == 144,
+  nrow(housing_students) == 136
+)
+```
+
+Of the 144 response records, **136 respondents reported current student enrollment** and eight did not. The main research question concerns students, so student results use the 136 records while all 144 remain preserved in `housing_clean`. No complex is excluded.
+
+## 21. Summarize overall student satisfaction
+
+```{r}
+#| label: step-21-summarize-overall-student-satisfaction
+# ------------------------------------------------------------
+# Step 21: Summarize overall student satisfaction.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Count each overall satisfaction rating among students.
+#     Include all five categories, even if a count is zero.
+# ------------------------------------------------------------
+
+satisfaction_labels <- c(
+  "Very dissatisfied",
+  "Dissatisfied",
+  "Neither satisfied nor dissatisfied",
+  "Satisfied",
+  "Very satisfied"
+)
+
+student_ratings <- housing_students$overall_satisfaction_score
+
+satisfaction_counts <- table(
+  factor(
+    student_ratings,
+    levels = 1:5,
+    labels = satisfaction_labels,
+    ordered = TRUE
+  )
+)
+
+# Count valid ratings and unanswered questions separately.
+n_answered <- sum(!is.na(student_ratings))
+n_missing <- sum(is.na(student_ratings))
+
+stopifnot(n_answered > 0)
+
+# Create a table suitable for your report.
+satisfaction_summary <- data.frame(
+  rating = satisfaction_labels,
+  responses = as.integer(satisfaction_counts),
+  percent = round(
+    100 * as.integer(satisfaction_counts) / n_answered,
+    1
+  )
+)
+
+print(satisfaction_summary, row.names = FALSE)
+
+cat("\nStudents answering this question:", n_answered)
+cat("\nStudents missing this answer:", n_missing, "\n")
+
+
+# Calculate the headline within this document, not from a saved workspace.
+n_satisfied <- sum(student_ratings %in% c(4, 5))
+percent_satisfied <- 100 * n_satisfied / n_answered
+stopifnot(n_answered == 135, n_satisfied == 93)
+```
+
+## 22. Plot the overall satisfaction distribution
+
+```{r}
+#| label: step-22-plot-the-overall-satisfaction-distribution
+#| fig-width: 11
+#| fig-height: 7
+# ------------------------------------------------------------
+# Step 22: Plot the overall satisfaction distribution.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Keep the ratings ordered from lowest to highest.
+#     Otherwise, ggplot2 could display them alphabetically.
+# ------------------------------------------------------------
+
+satisfaction_summary$rating <- factor(
+  satisfaction_summary$rating,
+  levels = satisfaction_labels,
+  ordered = TRUE
+)
+
+# ------------------------------------------------------------
+# Create the chart with different colors for each rating.
+#     Orange = dissatisfied, gray = neutral, blue = satisfied.
+# ------------------------------------------------------------
+
+satisfaction_plot <- ggplot(
+  satisfaction_summary,
+  aes(x = rating, y = percent)
+) +
+  geom_col(
+    aes(fill = rating),
+    width = 0.7
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Very dissatisfied" = "#B35806",
+      "Dissatisfied" = "#F1A340",
+      "Neither satisfied nor dissatisfied" = "#D9D9D9",
+      "Satisfied" = "#92C5DE",
+      "Very satisfied" = "#2166AC"
+    ),
+    guide = "none"
+  ) +
+  # Show both the percentage and count above each bar.
+  geom_text(
+    aes(
+      label = sprintf(
+        "%.1f%%\n(n = %d)",
+        percent,
+        responses
+      )
+    ),
+    vjust = -0.3,
+    size = 3.8
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Very dissatisfied" = "Very\ndissatisfied",
+      "Dissatisfied" = "Dissatisfied",
+      "Neither satisfied nor dissatisfied" =
+        "Neither satisfied\nnor dissatisfied",
+      "Satisfied" = "Satisfied",
+      "Very satisfied" = "Very\nsatisfied"
+    )
+  ) +
+  scale_y_continuous(
+    labels = function(x) paste0(x, "%"),
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  labs(
+    title = "Overall housing satisfaction",
+    subtitle = sprintf(
+      "%.1f%% were satisfied or very satisfied",
+      percent_satisfied
+    ),
+    x = NULL,
+    y = "Percentage of students answering",
+    caption = paste0(
+      "Student respondents: ", n_answered,
+      " answered; ", n_missing, " missing.\n",
+      "Unweighted results among respondents."
+    )
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    plot.title = element_text(face = "bold", size = 16),
+    plot.subtitle = element_text(margin = margin(b = 12)),
+    plot.caption = element_text(hjust = 0),
+    axis.text.x = element_text(color = "black"),
+    plot.margin = margin(15, 15, 15, 15)
+  )
+
+# Display the chart.
+print(satisfaction_plot)
+```
+
+Among **`r n_answered` student respondents** answering overall satisfaction, **`r n_satisfied` (`r sprintf("%.1f", percent_satisfied)`%)** were satisfied or very satisfied. There were 26 neutral responses (19.3%) and 16 dissatisfied or very dissatisfied responses (11.9%). One student did not answer. The denominator is answering student respondents, not all 144 records. Percentages may differ slightly from 100% after rounding.
+
+## 23. Save the overall satisfaction figures
+
+```{r}
+#| label: step-23-save-the-overall-satisfaction-figures
+# ------------------------------------------------------------
+# Step 23: Save the overall satisfaction figures.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Save Chart for Presentation 
+# ------------------------------------------------------------
+
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+ggsave(
+  filename = file.path(output_dir, "overall_satisfaction_ggplot.png"),
+  plot = satisfaction_plot,
+  width = 9,
+  height = 6,
+  units = "in",
+  dpi = 300,
+  bg = "white"
+)
+
+ggsave(
+  filename = file.path(output_dir, "overall_satisfaction_ggplot.pdf"),
+  plot = satisfaction_plot,
+  width = 9,
+  height = 6,
+  units = "in",
+  bg = "white"
+)
+```
+
+# Comparisons across complexes
+
+## 24. Summarize and verify satisfaction by complex
+
+```{r}
+#| label: step-24-summarize-and-verify-satisfaction-by-complex
+# ------------------------------------------------------------
+# Step 24: Summarize and verify satisfaction by complex.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Summarization of student satisfaction within each complex.
+#     (Percentages exclude missing satisfaction answers)
+#     (All student responses remain in housing_students)
+# ------------------------------------------------------------
+
+complex_summary <- housing_students |>
+  mutate(
+    # Label missing complex answers without guessing a location.
+    complex_group = if_else(
+      is.na(complex),
+      "Complex answer missing",
+      complex
+    )
+  ) |>
+  group_by(complex_group) |>
+  summarise(
+    student_responses = n(),
+
+    answered_satisfaction = sum(
+      !is.na(overall_satisfaction_score)
+    ),
+
+    missing_satisfaction = sum(
+      is.na(overall_satisfaction_score)
+    ),
+
+    satisfied_responses = sum(
+      overall_satisfaction_score %in% c(4, 5)
+    ),
+
+    .groups = "drop"
+  ) |>
+  mutate(
+    # A complex with no valid ratings gets NA, not 0%.
+    percent_satisfied = if_else(
+      answered_satisfaction > 0,
+      round(
+        100 * satisfied_responses / answered_satisfaction,
+        1
+      ),
+      NA_real_
+    )
+  ) |>
+  arrange(complex_group)
+
+print(complex_summary, n = Inf)
+
+
+# ------------------------------------------------------------
+# Verify that grouping by complex preserved the totals.
+# ------------------------------------------------------------
+
+stopifnot(
+  sum(complex_summary$student_responses) == 136,
+  sum(complex_summary$answered_satisfaction) == 135,
+  sum(complex_summary$satisfied_responses) == 93
+)
+```
+
+## 25. Prepare complex labels and colors
+
+```{r}
+#| label: step-25-prepare-complex-labels-and-colors
+# ------------------------------------------------------------
+# Step 25: Prepare complex labels and colors.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Prepare readable labels and consistent complex colors.
+#     Shortened labels affect only the chart.
+# ------------------------------------------------------------
+
+
+
+complex_plot_data <- complex_summary |>
+  mutate(
+    display_name = if_else(
+      complex_group == "My complex is not listed / I am unsure",
+      "Not listed / unsure",
+      complex_group
+    ),
+    result_label = if_else(
+      answered_satisfaction > 0,
+      sprintf(
+        "%.1f%%  (%d/%d)",
+        percent_satisfied,
+        satisfied_responses,
+        answered_satisfaction
+      ),
+      "No ratings"
+    )
+  ) |>
+  arrange(display_name)
+
+# Put alphabetical order from top to bottom.
+complex_plot_data$display_name <- factor(
+  complex_plot_data$display_name,
+  levels = rev(complex_plot_data$display_name)
+)
+
+# Create a named color key that can be reused in later charts.
+complex_names <- sort(unique(complex_summary$complex_group))
+
+complex_colors <- setNames(
+  grDevices::hcl.colors(
+    n = length(complex_names),
+    palette = "Dark 3"
+  ),
+  complex_names
+)
+
+# Gray identifies responses without a named complex.
+complex_colors[
+  names(complex_colors) %in% c(
+    "My complex is not listed / I am unsure",
+    "Complex answer missing"
+  )
+] <- "#808080"
+```
+
+## 26. Plot satisfaction by complex
+
+```{r}
+#| label: step-26-plot-satisfaction-by-complex
+#| fig-width: 12
+#| fig-height: 11
+# ------------------------------------------------------------
+# Step 26: Plot satisfaction by complex.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Create a cleaner comparison chart.
+#     Faint gray guides connect names to colored dots.
+#     Counts remain visible because sample sizes differ.
+# ------------------------------------------------------------
+
+complex_plot <- ggplot(
+  complex_plot_data,
+  aes(y = display_name)
+) +
+  # Light horizontal guides make each row easier to follow.
+  geom_segment(
+    aes(yend = display_name),
+    x = 0,
+    xend = 100,
+    color = "#EEEEEE",
+    linewidth = 0.5
+  ) +
+  # Overall satisfaction percentage across student respondents.
+  geom_vline(
+    xintercept = percent_satisfied,
+    linetype = "dashed",
+    color = "#666666",
+    linewidth = 0.6
+  ) +
+  geom_point(
+    aes(
+      x = percent_satisfied,
+      color = complex_group
+    ),
+    size = 3.5,
+    na.rm = TRUE
+  ) +
+  # Align the percentages and counts in a separate text column.
+  geom_text(
+    aes(x = 105, label = result_label),
+    hjust = 0,
+    size = 3.5,
+    color = "#333333"
+  ) +
+  scale_color_manual(
+    values = complex_colors,
+    guide = "none"
+  ) +
+  scale_x_continuous(
+    breaks = seq(0, 100, 25),
+    labels = function(x) paste0(x, "%"),
+    limits = c(0, 140),
+    expand = expansion(mult = c(0.01, 0))
+  ) +
+  scale_y_discrete(
+    expand = expansion(add = 0.7)
+  ) +
+  labs(
+    title = "Housing Satisfaction by Complex",
+    subtitle = "Satisfied or Very Satisfied among student respondents",
+    x = "Percentage satisfied",
+    y = NULL,
+    caption = sprintf(
+      paste0(
+        "Labels show %% (satisfied / answered). ",
+        "Dashed line: overall %.1f%%.\n",
+        "Unweighted results; small response counts limit comparisons. ",
+        "Example properties in demo mode."
+      ),
+      percent_satisfied
+    )
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.y = element_text(
+      size = 10,
+      color = "#222222",
+      margin = margin(r = 10)
+    ),
+    axis.text.x = element_text(color = "#444444"),
+    axis.title.x = element_text(margin = margin(t = 12)),
+    plot.title = element_text(
+      size = 18,
+      face = "bold",
+      margin = margin(b = 8)
+    ),
+    plot.subtitle = element_text(
+      size = 11,
+      margin = margin(b = 16)
+    ),
+    plot.caption = element_text(
+      size = 9,
+      hjust = 0,
+      margin = margin(t = 14)
+    ),
+    plot.title.position = "plot",
+    plot.caption.position = "plot",
+    plot.margin = margin(20, 20, 15, 15)
+  )
+
+print(complex_plot)
+```
+
+The property labels in the demo are fictional. Comparisons by property are illustrative only.
+
+# Housing dimensions
+
+## 27. Reshape the seven housing dimensions
+
+```{r}
+#| label: step-27-reshape-the-seven-housing-dimensions
+# ------------------------------------------------------------
+# Step 27: Reshape the seven housing dimensions.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Reshape the seven housing dimensions for comparison.
+#     Use student respondents and retain every complex.
+# ------------------------------------------------------------
+
+dimension_labels <- c(
+  physical_condition = "Physical condition",
+  living_space = "Living space",
+  amenities = "Amenities",
+  safety = "Safety and security",
+  maintenance = "Maintenance response",
+  location = "Location convenience",
+  affordability = "Affordability"
+)
+
+dimension_long <- bind_rows(
+  lapply(names(dimension_labels), function(question) {
+
+    data.frame(
+      response_id = housing_students$response_id,
+      dimension = unname(dimension_labels[question]),
+      original_answer = housing_students[[question]],
+      score = housing_students[[paste0(question, "_score")]],
+      stringsAsFactors = FALSE
+    )
+
+  })
+)
+
+# Confirm that each student has one row per dimension.
+stopifnot(
+  nrow(dimension_long) == nrow(housing_students) * 7
+)
+```
+
+## 28. Distinguish missing and nonrating answers
+
+```{r}
+#| label: step-28-distinguish-missing-and-nonrating-answers
+# ------------------------------------------------------------
+# Step 28: Distinguish missing and nonrating answers.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Classify each answer without removing any records.
+#     Keep nonrating reasons separate from unanswered questions.
+# ------------------------------------------------------------
+
+dimension_long <- dimension_long |>
+  mutate(
+    answer_status = case_when(
+      !is.na(score) ~ "Rated",
+      is.na(original_answer) ~ "Missing answer",
+      original_answer == "Have not used the amenities" ~
+        "Have not used amenities",
+      original_answer == "No amenities provided" ~
+        "No amenities provided",
+      original_answer == "Have not submitted a maintenance request" ~
+        "No maintenance request",
+      TRUE ~ "Needs review"
+    )
+  )
+
+# Stop if any answer needs an additional conversion rule.
+stopifnot(
+  !any(dimension_long$answer_status == "Needs review")
+)
+
+# Show the counts for each answer status.
+dimension_answer_counts <- dimension_long |>
+  count(dimension, answer_status, name = "responses")
+
+# Display all rows without tibble-specific arguments.
+print(dimension_answer_counts, row.names = FALSE)
+```
+
+## 29. Summarize positive housing-dimension ratings
+
+```{r}
+#| label: step-29-summarize-positive-housing-dimension-ratings
+# ------------------------------------------------------------
+# Step 29: Summarize positive housing-dimension ratings.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Calculate positive ratings among students who gave a rating.
+#     (Do not count missing or nonrating answers as negative)
+# ------------------------------------------------------------
+
+dimension_summary <- dimension_long |>
+  group_by(dimension) |>
+  summarise(
+    student_responses = n(),
+    rated_responses = sum(!is.na(score)),
+    missing_answers = sum(answer_status == "Missing answer"),
+    nonrating_answers = sum(
+      answer_status != "Rated" &
+      answer_status != "Missing answer"
+    ),
+    positive_responses = sum(score %in% c(4, 5)),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percent_positive = if_else(
+      rated_responses > 0,
+      round(100 * positive_responses / rated_responses, 1),
+      NA_real_
+    )
+  )
+
+# Verify that every student is accounted for in each dimension.
+stopifnot(
+  all(
+    dimension_summary$rated_responses +
+      dimension_summary$missing_answers +
+      dimension_summary$nonrating_answers ==
+      dimension_summary$student_responses
+  )
+)
+
+print(dimension_summary, width = Inf)
+```
+
+Positive ratings are scores of 4 or 5, with wording specific to each question. Location convenience received the highest percentage (112/135, 83.0%), followed by living space (95/136, 69.9%), affordability (86/135, 63.7%), amenities (84/132, 63.6%), safety (86/136, 63.2%), physical condition (74/136, 54.4%), and maintenance response (62/120, 51.7%). The 16 students who had not submitted a maintenance request did not supply maintenance ratings. Four amenities responses were nonratings. These denominators represent different respondent subsets.
+
+## 30. Calculate the five-score distributions
+
+```{r}
+#| label: step-30-calculate-the-five-score-distributions
+# ------------------------------------------------------------
+# Step 30: Calculate the five-score distributions.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Calculate the distribution of ratings for each dimension.
+#     (Exclude nonrating and missing answers only from this chart)
+# ------------------------------------------------------------
+
+dimension_distribution <- dimension_long |>
+  filter(answer_status == "Rated") |>
+  mutate(
+    score = factor(score, levels = 1:5)
+  ) |>
+  count(dimension, score, name = "responses", .drop = FALSE) |>
+  group_by(dimension) |>
+  mutate(
+    percent = 100 * responses / sum(responses)
+  ) |>
+  ungroup()
+
+# Verify that each dimension's percentages total 100%.
+distribution_check <- dimension_distribution |>
+  group_by(dimension) |>
+  summarise(total_percent = sum(percent), .groups = "drop")
+
+stopifnot(
+  all(abs(distribution_check$total_percent - 100) < 0.000001)
+)
+```
+
+## 31. Set dimension order and denominator labels
+
+```{r}
+#| label: step-31-set-dimension-order-and-denominator-labels
+# ------------------------------------------------------------
+# Step 31: Set dimension order and denominator labels.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Put dimensions in survey order and label their denominators.
+#     (n means students who supplied a rating for that question)
+# ------------------------------------------------------------
+
+dimension_order <- c(
+  "Physical condition",
+  "Living space",
+  "Amenities",
+  "Safety and security",
+  "Maintenance response",
+  "Location convenience",
+  "Affordability"
+)
+
+dimension_axis_labels <- setNames(
+  paste0(
+    dimension_summary$dimension,
+    " (n = ",
+    dimension_summary$rated_responses,
+    ")"
+  ),
+  dimension_summary$dimension
+)
+
+dimension_distribution <- dimension_distribution |>
+  mutate(
+    dimension = factor(
+      dimension,
+      levels = rev(dimension_order)
+    )
+  )
+```
+
+## 32. Plot the housing-dimension distributions
+
+```{r}
+#| label: step-32-plot-the-housing-dimension-distributions
+#| fig-width: 11
+#| fig-height: 7
+# ------------------------------------------------------------
+# Step 32: Plot the housing-dimension distributions.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Showing all five ratings using consistent colors.
+#     (Scores run from 1 on the left to 5 on the right)
+# ------------------------------------------------------------
+
+dimension_plot <- ggplot(
+  dimension_distribution,
+  aes(x = percent, y = dimension, fill = score)
+) +
+  geom_col(
+    position = position_stack(reverse = TRUE),
+    orientation = "y",
+    width = 0.65
+  ) +
+  # Label larger segments to avoid crowding small ones.
+  geom_text(
+    aes(
+      label = ifelse(
+        percent >= 8,
+        sprintf("%.1f%%", percent),
+        ""
+      ),
+      color = score
+    ),
+    position = position_stack(
+      vjust = 0.5,
+      reverse = TRUE
+    ),
+    size = 3.5
+  ) +
+  scale_fill_manual(
+    values = c(
+      "1" = "#B35806",
+      "2" = "#F1A340",
+      "3" = "#D9D9D9",
+      "4" = "#92C5DE",
+      "5" = "#2166AC"
+    ),
+    breaks = as.character(1:5),
+    drop = FALSE,
+    name = "Rating"
+  ) +
+  scale_color_manual(
+    values = c(
+      "1" = "white",
+      "2" = "black",
+      "3" = "black",
+      "4" = "black",
+      "5" = "white"
+    ),
+    guide = "none"
+  ) +
+  scale_x_continuous(
+    breaks = seq(0, 100, 25),
+    labels = function(x) paste0(x, "%"),
+    expand = expansion(mult = c(0, 0))
+  ) +
+  scale_y_discrete(
+    labels = dimension_axis_labels
+  ) +
+  labs(
+    title = "Student ratings of housing conditions",
+    subtitle = "Higher scores indicate more positive responses",
+    x = "Percentage of students providing a rating",
+    y = NULL,
+    caption = paste0(
+      "Unweighted student responses; all complexes retained.\n",
+      "Missing and nonrating answers excluded from each question's denominator.\n",
+      "Segments below 8% are shown without labels."
+    )
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold", size = 17),
+    plot.subtitle = element_text(margin = margin(b = 12)),
+    plot.caption = element_text(hjust = 0, size = 9),
+    axis.text.y = element_text(color = "black"),
+    plot.margin = margin(15, 20, 15, 15)
+  )
+
+print(dimension_plot)
+```
+
+The stacked bars retain all five ratings so that middle responses are distinguishable from negative responses. A middle score means “Fair” for physical condition and the corresponding neither-positive-nor-negative category for the other questions. Low positive percentages alone do not establish that most respondents were dissatisfied.
+
+# Affordability and satisfaction
+
+## 33. Select complete affordability and satisfaction pairs
+
+```{r}
+#| label: step-33-select-complete-affordability-and-satisfaction-pairs
+# ------------------------------------------------------------
+# Step 33: Select complete affordability and satisfaction pairs.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Select students who rated both affordability and
+#     overall housing satisfaction.
+# ------------------------------------------------------------
+
+
+affordability_analysis <- housing_students |>
+  filter(
+    !is.na(affordability_score),
+    !is.na(overall_satisfaction_score)
+  )
+
+# Show how many students are included in this comparison.
+data.frame(
+  student_respondents = nrow(housing_students),
+  included_in_comparison = nrow(affordability_analysis),
+  missing_one_or_both = nrow(housing_students) -
+    nrow(affordability_analysis)
+)
+```
+
+This comparison uses **`r nrow(affordability_analysis)` students with both answers**. Two of the 136 students lack at least one required rating. This is question-specific handling of missing answers, not removal from the master data.
+
+## 34. Summarize satisfaction by affordability
+
+```{r}
+#| label: step-34-summarize-satisfaction-by-affordability
+# ------------------------------------------------------------
+# Step 34: Summarize satisfaction by affordability.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Calculate the percentage satisfied within each
+#     affordability category.
+#     (Keep all five categories visible, including empty ones)
+# ------------------------------------------------------------
+
+affordability_comparison <- affordability_analysis |>
+  mutate(
+    affordability_rating = factor(
+      affordability_score,
+      levels = 1:5,
+      labels = c(
+        "Very unaffordable",
+        "Unaffordable",
+        "Neither affordable nor unaffordable",
+        "Affordable",
+        "Very affordable"
+      ),
+      ordered = TRUE
+    )
+  ) |>
+  group_by(affordability_rating, .drop = FALSE) |>
+  summarise(
+    respondents = n(),
+    satisfied = sum(
+      overall_satisfaction_score %in% c(4, 5)
+    ),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percent_satisfied = if_else(
+      respondents > 0,
+      round(100 * satisfied / respondents, 1),
+      NA_real_
+    )
+  )
+
+print(
+  as.data.frame(affordability_comparison),
+  row.names = FALSE
+)
+
+# Confirm everyone in the comparison is accounted for.
+stopifnot(
+  sum(affordability_comparison$respondents) ==
+    nrow(affordability_analysis)
+)
+```
+
+## 35. Plot the affordability comparison
+
+```{r}
+#| label: step-35-plot-the-affordability-comparison
+#| fig-width: 11
+#| fig-height: 7
+# ------------------------------------------------------------
+# Step 35: Plot the affordability comparison.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Assign colors to the affordability categories.
+#     Orange = less affordable, gray = neutral,
+#     blue = more affordable.
+# ------------------------------------------------------------
+
+library(ggplot2)
+
+affordability_colors <- c(
+  "Very unaffordable" = "#B35806",
+  "Unaffordable" = "#F1A340",
+  "Neither affordable nor unaffordable" = "#D9D9D9",
+  "Affordable" = "#92C5DE",
+  "Very affordable" = "#2166AC"
+)
+
+# Keep the categories ordered from least to most affordable.
+affordability_comparison$affordability_rating <- factor(
+  affordability_comparison$affordability_rating,
+  levels = names(affordability_colors),
+  ordered = TRUE
+)
+
+# ------------------------------------------------------------
+# Create the chart with colored bars and matching dots.
+#     The dot keeps the 0% result visible.
+# ------------------------------------------------------------
+
+affordability_plot <- ggplot(
+  affordability_comparison,
+  aes(
+    x = affordability_rating,
+    y = percent_satisfied
+  )
+) +
+  geom_col(
+    aes(fill = affordability_rating),
+    width = 0.65
+  ) +
+  geom_point(
+    aes(fill = affordability_rating),
+    shape = 21,
+    color = "#333333",
+    stroke = 0.4,
+    size = 3
+  ) +
+  geom_text(
+    aes(
+      label = sprintf(
+        "%.1f%%\n(%d/%d)",
+        percent_satisfied,
+        satisfied,
+        respondents
+      )
+    ),
+    vjust = -0.4,
+    size = 3.8
+  ) +
+  scale_fill_manual(
+    values = affordability_colors,
+    guide = "none"
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Very unaffordable" = "Very\nunaffordable",
+      "Unaffordable" = "Unaffordable",
+      "Neither affordable nor unaffordable" =
+        "Neither affordable\nnor unaffordable",
+      "Affordable" = "Affordable",
+      "Very affordable" = "Very\naffordable"
+    )
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 100, 25),
+    labels = function(x) paste0(x, "%"),
+    limits = c(0, 115),
+    expand = expansion(mult = c(0.02, 0))
+  ) +
+  labs(
+    title = "Housing Satisfaction and Perceived Affordability",
+    subtitle = "Percentage satisfied or very satisfied within each group",
+    x = "How students rated their housing’s affordability",
+    y = "Percentage satisfied with housing",
+    caption = paste0(
+      "Labels show percentage (satisfied / answered).\n",
+      "Unweighted results for ",
+      sum(affordability_comparison$respondents),
+      " students with both answers. Group sizes vary."
+    )
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(color = "black"),
+    plot.title = element_text(face = "bold", size = 16),
+    plot.subtitle = element_text(margin = margin(b = 12)),
+    plot.caption = element_text(hjust = 0),
+    plot.margin = margin(15, 15, 15, 15)
+  )
+
+print(affordability_plot)
+```
+
+The percentage satisfied increases across affordability categories: 0/6 (0.0%), 6/12 (50.0%), 20/31 (64.5%), 44/60 (73.3%), and 22/25 (88.0%). This is a descriptive association between two self-reported measures. It does not establish causation or statistical significance, and the least-affordable group is especially small.
+
+## 36. Cross-tabulate all five response categories
+
+```{r}
+#| label: step-36-cross-tabulate-all-five-response-categories
+# ------------------------------------------------------------
+# Step 36: Cross-tabulate all five response categories.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Cross-tabulate affordability and overall satisfaction.
+#     (Keep all five categories in their intended order)
+# ------------------------------------------------------------
+
+affordability_labels <- c(
+  "Very unaffordable",
+  "Unaffordable",
+  "Neither affordable nor unaffordable",
+  "Affordable",
+  "Very affordable"
+)
+
+satisfaction_labels <- c(
+  "Very dissatisfied",
+  "Dissatisfied",
+  "Neither satisfied nor dissatisfied",
+  "Satisfied",
+  "Very satisfied"
+)
+
+affordability_satisfaction_counts <- with(
+  affordability_analysis,
+  table(
+    Affordability = factor(
+      affordability_score,
+      levels = 1:5,
+      labels = affordability_labels
+    ),
+    Satisfaction = factor(
+      overall_satisfaction_score,
+      levels = 1:5,
+      labels = satisfaction_labels
+    )
+  )
+)
+
+# Display the counts, including row and column totals.
+addmargins(affordability_satisfaction_counts)
+```
+
+## 37. Verify the cross-tabulation totals
+
+```{r}
+#| label: step-37-verify-the-cross-tabulation-totals
+# ------------------------------------------------------------
+# Step 37: Verify the cross-tabulation totals.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Verify that the cross-tabulation matches earlier results.
+# ------------------------------------------------------------
+
+stopifnot(
+  # Total students who answered both questions.
+  sum(affordability_satisfaction_counts) == 134,
+
+  # Respondents in the five affordability groups.
+  all(
+    as.integer(rowSums(affordability_satisfaction_counts)) ==
+      c(6, 12, 31, 60, 25)
+  ),
+
+  # Satisfied or very satisfied within each group.
+  all(
+    as.integer(
+      rowSums(
+        affordability_satisfaction_counts[
+          , c("Satisfied", "Very satisfied"),
+          drop = FALSE
+        ]
+      )
+    ) == c(0, 6, 20, 44, 22)
+  )
+)
+
+message("Checks passed: the cross-tabulation matches earlier results.")
+```
+
+## 38. Format counts and row percentages
+
+```{r}
+#| label: step-38-format-counts-and-row-percentages
+# ------------------------------------------------------------
+# Step 38: Format counts and row percentages.
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# Calculate row percentages and format the report table.
+# ------------------------------------------------------------
+
+affordability_satisfaction_percent <- round(
+  prop.table(
+    affordability_satisfaction_counts,
+    margin = 1
+  ) * 100,
+  1
+)
+
+formatted_cells <- matrix(
+  sprintf(
+    "%d (%.1f%%)",
+    as.vector(affordability_satisfaction_counts),
+    as.vector(affordability_satisfaction_percent)
+  ),
+  nrow = nrow(affordability_satisfaction_counts),
+  ncol = ncol(affordability_satisfaction_counts),
+  dimnames = dimnames(affordability_satisfaction_counts)
+)
+
+crosstab_report <- data.frame(
+  Affordability = rownames(formatted_cells),
+  formatted_cells,
+  check.names = FALSE,
+  row.names = NULL
+)
+
+crosstab_report[["Total respondents"]] <- as.integer(
+  rowSums(affordability_satisfaction_counts)
+)
+
+
+# Format it for an R Markdown or Quarto report.
+# Install once if needed: install.packages("knitr")
+knitr::kable(
+  crosstab_report,
+  row.names = FALSE,
+  caption = paste(
+    "Overall satisfaction by perceived affordability.",
+    "Cells show counts and row percentages.",
+    "Includes 134 student respondents with both answers."
+  )
+)
+```
+
+Each cell gives a count and its percentage within the affordability row. The six students selecting “very unaffordable” were evenly divided between neutral and dissatisfied responses; none reported satisfaction. The 134 complete pairs include 92 satisfied students rather than the 93 in the overall analysis, because one satisfied student did not supply an affordability rating.
+
+# Interpretation and limitations
+
+## 39. Limitations and unresolved collection records
+
+The study sought to inform understanding of students in Provo, but its frame was limited to listed student-oriented properties. Skipped doors, unavailable residents, and voluntary participation may affect representativeness. Without a contact log, we cannot calculate a response rate or assess whether respondents differ systematically from nonrespondents. Residents within the same apartment, building, or complex may share conditions, and the reported percentages do not adjust for clustering or unequal selection probabilities.
+
+Building descriptions include inconsistent labels and some apparent unit numbers. These answers remain unchanged and are not used to infer unverified building identities. “Not listed / unsure” is a response category, not a single real complex. Such records would require resolution before cluster-based inference.
+
+The original collection log and responses disagreed about site access. The team retained all responses and flagged that discrepancy.
+
+The report contains descriptive comparisons, not formal hypothesis tests or population confidence intervals. These limitations concern generalization, not the accuracy of the reported respondent counts. Nonrating amenities and maintenance answers are not treated as dissatisfaction, and missing answers are not imputed.
+
+## 40. Conclusion and lessons for future sampling
+
+Most student respondents who answered the overall question were satisfied or very satisfied with their housing. Location was rated particularly positively, while physical condition and maintenance response received lower percentages of positive ratings. Students perceiving their housing as more affordable also tended to report greater overall satisfaction. These results describe the observed student respondents and provide evidence about the surveyed housing settings; they do not establish that the exact percentages apply to all Provo students.
+
+Future studies should broaden and document the sampling frame, retain a verified mapping of selected buildings, use a consistent rule for contacting residents, and record attempted contacts, refusals, and follow-up visits. Those improvements would support more defensible weighting, evaluation of nonresponse, and uncertainty estimation that reflects the sampling design.
+
+# Reproducibility and saved outputs
+
+## 41. Save final tables, figures, and verify totals
+
+```{r}
+#| label: step-41-save-and-verify
+# All checks refer to the December 4 export used for this report.
+stopifnot(nrow(housing_clean) == 144, nrow(housing_students) == 136,
+          n_answered == 135, n_satisfied == 93,
+          nrow(affordability_analysis) == 134,
+          sum(affordability_satisfaction_counts[, c("Satisfied", "Very satisfied")]) == 92)
+tables_to_save <- list(overall_satisfaction = satisfaction_summary,
+                       satisfaction_by_complex = complex_summary,
+                       housing_dimensions = dimension_summary,
+                       dimension_answer_status = dimension_answer_counts,
+                       affordability_comparison = affordability_comparison,
+                       affordability_satisfaction_crosstab = crosstab_report)
+for (nm in names(tables_to_save)) {
+  write.csv(tables_to_save[[nm]], file.path(output_dir, paste0(nm, ".csv")),
+            row.names = FALSE, na = "", fileEncoding = "UTF-8")
+}
+plots_to_save <- list(satisfaction_by_complex = complex_plot,
+                      housing_dimension_ratings = dimension_plot,
+                      satisfaction_by_affordability = affordability_plot)
+for (nm in names(plots_to_save)) {
+  ggsave(file.path(output_dir, paste0(nm, ".png")), plot = plots_to_save[[nm]],
+         width = 12, height = if (nm == "satisfaction_by_complex") 11 else 7,
+         units = "in", dpi = 300, bg = "white")
+}
+saveRDS(complex_colors, file.path(output_dir, "complex_colors.rds"))
+message("Verified: 144 records; 136 students; 135 overall ratings; 93 satisfied; 134 complete pairs; 92 satisfied pairs.")
+```
+
+## 42. Record software and random-number settings
+
+The saved original inputs, fixed seeds, and software details below support reproduction of the calculations. Keep the timestamp lookup separately from public summaries because it links back to original records. A seed reproduces a draw only when the sampling frame, row order, and random-number settings are also preserved.
+
+```{r}
+#| label: step-42-session-information
+RNGkind()
+sessionInfo()
+```

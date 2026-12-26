@@ -1,5 +1,21 @@
 # Student housing satisfaction in Provo
 
+## Reproduce the full workflow
+
+[Full 42-step Quarto study](full-study.qmd) · [Synthetic input generator](example_inputs.R) · [Field sampling script](sample_provo_housing.R) · [Earlier directory import](import_housing.R)
+
+Install the R packages readxl, writexl, knitr, ggplot2, dplyr, readr and ragg. From this repository run:
+
+    quarto render full-study.qmd --to html
+
+The report generates a fictional workbook and CSV under demo/, runs both sampling stages, cleans and scores answers, validates counts and writes tables and figures to demo/results. The generator uses the published rating frequencies and affordability cross-tabulation. Matching these counts checks the code, not the raw observations. All property-level findings in demo mode are artificial. The synthetic data cannot recover other relationships between answers.
+
+To inspect the earlier fieldwork tool, run `Rscript sample_provo_housing.R frame practice demo/frame.xlsx` after rendering. The staged fieldwork plan differs from the two stages used in the report. The historical import script expects the original local directory CSVs.
+
+For authorized original-data work only, set HOUSING_PRIVATE_DIR to the private project root with the two input paths in step 3. Use a private working copy and keep all generated files private. The historical survey export and directory are excluded. The public summary analysis below needs neither file.
+
+## Project overview
+
 **68.9% of students who answered the overall question were satisfied or very satisfied with their housing.** Location earned the most favorable ratings. Maintenance response earned the fewest, though it also had the most students who gave no rating.
 
 ![Location led at 83.0% positive, followed by living space at 69.9%. Maintenance response was lowest at 51.7%.](housing.png)
