@@ -17,4 +17,5 @@ counts <- do.call(rbind, lapply(fields, function(f) {
 colnames(counts) <- c(paste0("score",1:5),"unrated")
 out <- data.frame(item=labels,counts,row.names=NULL)
 stopifnot(identical(as.integer(counts[1,]),c(3L,13L,26L,75L,18L,1L)))
-write.csv(out,"ratings.csv",row.names=FALSE)
+dir.create("refresh", showWarnings=FALSE)
+write.csv(out,"refresh/ratings.csv",row.names=FALSE)
