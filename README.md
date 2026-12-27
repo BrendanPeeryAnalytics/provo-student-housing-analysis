@@ -14,15 +14,15 @@ The first run needs internet access for missing R packages. Source builds may re
 
 ## Reproduce the full workflow
 
-[Full 42-step Quarto study](full-study.qmd) · [Synthetic input generator](example_inputs.R) · [Field sampling script](sample_provo_housing.R) · [Earlier directory import](import_housing.R)
+[Full 42-step Quarto study](reports/full-study.qmd) · [Synthetic input generator](scripts/example_inputs.R) · [Field sampling script](scripts/sample_provo_housing.R) · [Earlier directory import](scripts/import_housing.R)
 
 Install the R packages readxl, writexl, knitr, ggplot2, dplyr, readr and ragg. From this repository run:
 
-    quarto render full-study.qmd --to html
+    quarto render reports/full-study.qmd --to html
 
 The report generates a fictional workbook and CSV under demo/, runs both sampling stages, cleans and scores answers, validates counts and writes tables and figures to demo/results. The generator uses the published rating frequencies and affordability cross-tabulation. Matching these counts checks the code, not the raw observations. All property-level findings in demo mode are artificial. The synthetic data cannot recover other relationships between answers.
 
-To inspect the earlier fieldwork tool, run `Rscript sample_provo_housing.R frame practice demo/frame.xlsx` after rendering. The staged fieldwork plan differs from the two stages used in the report. The historical import script expects the original local directory CSVs.
+To inspect the earlier fieldwork tool, run `Rscript scripts/sample_provo_housing.R frame practice demo/frame.xlsx` after rendering. The staged fieldwork plan differs from the two stages used in the report. The historical import script expects the original local directory CSVs.
 
 For authorized original-data work only, set HOUSING_PRIVATE_DIR to the private project root with the two input paths in step 3. Use a private working copy and keep all generated files private. The historical survey export and directory are excluded. The public summary analysis below needs neither file.
 
@@ -30,7 +30,7 @@ For authorized original-data work only, set HOUSING_PRIVATE_DIR to the private p
 
 **68.9% of students who answered the overall question were satisfied or very satisfied with their housing.** Location earned the most favorable ratings. Maintenance response earned the fewest, though it also had the most students who gave no rating.
 
-![Location led at 83.0% positive, followed by living space at 69.9%. Maintenance response was lowest at 51.7%.](housing.png)
+![Location led at 83.0% positive, followed by living space at 69.9%. Maintenance response was lowest at 51.7%.](figures/housing.png)
 
 ## Who answered?
 
@@ -59,17 +59,17 @@ For maintenance, 62 of 120 students who gave a rating responded positively. Divi
 From the repository directory, run the following in R.
 
 ```r
-source("analysis.R")
-source("sampling.R")
+source("scripts/analysis.R")
+source("scripts/sampling.R")
 ```
 
-[analysis.R](analysis.R) checks the totals, prints the results and rebuilds the figure. It uses base R with optional ragg for rendering. [sampling.R](sampling.R) illustrates the two random stages with synthetic building counts and the original seeds. It does not reconstruct field visits.
+[analysis.R](scripts/analysis.R) checks the totals, prints the results and rebuilds the figure. It uses base R with optional ragg for rendering. [sampling.R](scripts/sampling.R) illustrates the two random stages with synthetic building counts and the original seeds. It does not reconstruct field visits.
 
-[ratings.csv](ratings.csv) contains one row per question. Columns score1 through score5 count responses from least to most favorable. The unrated column combines missing answers and nonrating choices. The positive share divides scores 4 and 5 combined by the sum of scores 1 through 5. Each student can contribute to several rows.
+[ratings.csv](data/ratings.csv) contains one row per question. Columns score1 through score5 count responses from least to most favorable. The unrated column combines missing answers and nonrating choices. The positive share divides scores 4 and 5 combined by the sum of scores 1 through 5. Each student can contribute to several rows. See the [data dictionary](data/README.md) for definitions, collection and limitations.
 
-[report.qmd](report.qmd) renders an HTML summary with Quarto and knitr.
+[report.qmd](reports/report.qmd) renders an HTML summary with Quarto and knitr.
 
-[prepare.R](prepare.R) documents the optional aggregation step for researchers with authorized access to the private scored export. It reads a path from the HOUSING_SCORED_CSV environment variable. No individual responses, addresses, property names or timestamps are included.
+[prepare.R](scripts/prepare.R) documents the optional aggregation step for researchers with authorized access to the private scored export. It reads a path from the HOUSING_SCORED_CSV environment variable and writes a comparison copy to refresh/ratings.csv without overwriting the frozen public data. No individual responses, addresses, property names or timestamps are included.
 
 ## Credits
 
