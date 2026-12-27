@@ -7,13 +7,18 @@ execute:
 ---
 
 ```{r}
+#| include: false
+knitr::opts_knit$set(root.dir = normalizePath(".."))
+```
+
+```{r}
 #| output: false
-source("analysis.R")
+source("scripts/analysis.R")
 ```
 
 Of 144 respondents, 136 were current students. Among the `r overall$valid` who rated their housing overall, **`r overall$positive` (`r sprintf("%.1f",overall$pct)`%)** were satisfied or very satisfied.
 
-![Positive ratings among students answering each item](housing.png)
+![Positive ratings among students answering each item](../figures/housing.png)
 
 ## Reading the results
 
