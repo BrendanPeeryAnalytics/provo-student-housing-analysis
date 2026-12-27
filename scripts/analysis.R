@@ -1,5 +1,5 @@
 # Run from the repository root. No private data or add-on packages required.
-ratings <- read.csv("ratings.csv",stringsAsFactors=FALSE)
+ratings <- read.csv("data/ratings.csv",stringsAsFactors=FALSE)
 stopifnot(nrow(ratings)==8, !anyDuplicated(ratings$item),
           all(rowSums(ratings[-1])==136), all(ratings[-1]>=0))
 ratings$valid <- 136 - ratings$unrated
@@ -32,9 +32,9 @@ draw_chart <- function(d) {
   label(4,.55,"Provo student housing survey   /   136 students   /   Missing and nonrating answers excluded by item",.87,"#496175")
 }
 if (requireNamespace("ragg",quietly=TRUE)) {
-  ragg::agg_png("housing.png",width=1800,height=930,res=150)
+  ragg::agg_png("figures/housing.png",width=1800,height=930,res=150)
 } else {
-  png("housing.png",width=1800,height=930,res=150)
+  png("figures/housing.png",width=1800,height=930,res=150)
 }
 draw_chart(features)
 invisible(dev.off())

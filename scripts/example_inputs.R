@@ -1,7 +1,7 @@
 # Synthetic tutorial for the original 42 steps. No respondent rows are read.
 # The public frequencies constrain single items and one two-way table only.
 make_example <- function() {
-  ratings <- read.csv("ratings.csv")
+  ratings <- read.csv("data/ratings.csv")
   satisfaction <- c("Very dissatisfied","Dissatisfied","Neither satisfied nor dissatisfied","Satisfied","Very satisfied")
   condition <- c("Very poor","Poor","Fair","Good","Very good")
   location <- c("Very inconvenient","Inconvenient","Neither convenient nor inconvenient","Convenient","Very convenient")

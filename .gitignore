@@ -1,0 +1,30 @@
+# Local R and editor state
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+.Renviron
+.DS_Store
+*~
+*.tmp
+*.swp
+
+# Generated outputs and caches
+/run-*/
+/demo/
+/refresh/
+/practice/
+.quarto/
+*_cache/
+/reports/*.html
+/reports/*.pdf
+/reports/*_files/
+
+# Private inputs and original records
+/private/
+/data/raw/
+/outputs/
+/private-reproduction/
+*.xlsx
+all_responses.csv
+housing_prepared_all_144.csv
