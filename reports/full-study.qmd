@@ -64,6 +64,11 @@ Utah Valley University. (2026). Student housing guide 2026. https://www.uvu.edu/
 ## 3. Load packages and locate the input files
 
 ```{r}
+#| include: false
+knitr::opts_knit$set(root.dir = normalizePath(".."))
+```
+
+```{r}
 #| label: step-03-load-packages-and-locate-the-input-files
 # ------------------------------------------------------------
 # Step 3: Load packages and locate the input files.
@@ -77,7 +82,7 @@ library(readr)
 
 project_dir <- Sys.getenv("HOUSING_PRIVATE_DIR", unset = "demo")
 if (project_dir == "demo") {
-  source("example_inputs.R")
+  source("scripts/example_inputs.R")
   workbook_path <- "demo/frame.xlsx"
   response_path <- "demo/responses.csv"
   output_dir <- "demo/results"
